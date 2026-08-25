@@ -1,12 +1,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <curl/curl.h>
-#include <curl/easy.h>
-// tool/library for transferring data with URLs
-// libcurl is the client-side URL transfer library, supporting a range of protocols including HTTP, HTTPS, FTP, and more. It is widely used for making network requests in C/C++ applications.
-// libcurl doesn't translate anything — it's the messenger that gives C, which has no built-in networking, the ability to fetch data from a URL as a plain string; parsing that string's structure (JSON) is a separate job for cJSON later.
+#include <cjson/cJSON.h>
 
-static size_t write_callback(void *contents, size_t size, size_t nmemb, void *userp) {
+size_t callback(void *contents, size_t size, size_t nmemb, void *userp);
+
+size_t callback(void *contents, size_t size, size_t nmemb, void *userp) {
   char *response = (char *)userp;
   size_t total_size = size * nmemb;
   strncat(response, (char *)contents, total_size);
@@ -14,55 +13,73 @@ static size_t write_callback(void *contents, size_t size, size_t nmemb, void *us
 }
 
 int main(int argc, char *argv[]) {
-  if (argc < 2) {
-    fprintf(stderr, "Usage: %s bitcoin\n", argv[0]);
-    return 1;
-  }
-
-  char url[256];
-  snprintf(url, sizeof(url), "https://api.coingecko.com/api/v3/simple/price?ids=%s&vs_currencies=usd", argv[1]);
-printf("\n");
-
 
 char response[4096] = {0};
 
-
-  curl_global_init(CURL_GLOBAL_DEFAULT); // Initialize libcurl globally
-  CURL *handle = curl_easy_init(); // Create a CURL handle for making requests
-  // curl_easy_setopt is a function that sets options for the CURL handle. It allows you to configure various aspects of the request, such as the URL, headers, and other parameters.
-  
-
-  if (handle == NULL) {
-    fprintf(stderr, "Failed to initialize CURL handle\n");
-    return 1;
-  }
-
-  curl_easy_setopt(handle, CURLOPT_USERAGENT, "crypto-tracker/1.0");
-
-  curl_easy_setopt(handle, CURLOPT_URL, url); //CURLOPT_URL is an example of that --> means "Here's the URL to requenst"
-
-  curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback); // Set the callback function to handle the response data
-
-  curl_easy_setopt(handle, CURLOPT_WRITEDATA, &response); // Set the user data for the callback function
-
-
-  CURLcode res = curl_easy_perform(handle); // Perform the request and get the response
-  
-  curl_easy_cleanup(handle); // Clean up the CURL handle
-  curl_global_cleanup(); // Clean up libcurl globally
-
-  if (res != CURLE_OK) {
-    fprintf(stderr, "Request failed: %s\n", curl_easy_strerror(res));
-    return 1;
-  }
-
-  if (strcmp(response, "{}") == 0) {
-  fprintf(stderr, "No data found for '%s' — check the coin name\n", argv[1]);
+if(argc < 2) {
+  fprintf(stderr, "Usage: %s bitcoin\n", argv[0]);
   return 1;
 }
 
-printf("%s\n", response);
+char coin_list[256] = {0};
 
-return res == CURLE_OK ? 0 : 1; // Return 0 if the request was successful, otherwise return 1
+for(int i = 1; i < argc; i++) {
+  strncat(coin_list, argv[i], sizeof(coin_list) - strlen(coin_list) - 1);
+
+  if (i < argc - 1) { 
+    strncat(coin_list, ",", sizeof(coin_list) - strlen(coin_list) - 1);
+  }
+}
+
+char url[256];
+snprintf(url, sizeof(url), "https://api.coingecko.com/api/v3/simple/price?ids=%s&vs_currencies=usd&include_24hr_change=true", coin_list);
+
+
+curl_global_init(CURL_GLOBAL_DEFAULT);
+CURL *handle = curl_easy_init();
+
+curl_easy_setopt(handle, CURLOPT_USERAGENT, "crypto-tracker");
+curl_easy_setopt(handle, CURLOPT_URL, url);
+curl_easy_setopt(handle, CURLOPT_TIMEOUT, 15L);
+
+curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, callback);
+curl_easy_setopt(handle, CURLOPT_WRITEDATA, response);
+
+
+CURLcode res = curl_easy_perform(handle);
+
+if(res != CURLE_OK) {
+  fprintf(stderr, "Request failed: %s\n", curl_easy_strerror(res));
+  return 1;
+}
+
+if (strcmp(response, "{}") == 0) {
+  fprintf(stderr, "No data found for '%s' — check the coin name\n", coin_list);
+  return 1;
+}
+
+cJSON *root = cJSON_Parse(response);
+if (root == NULL) {
+  fprintf(stderr, "Parse failed\n");
+  return 1;
+}
+
+cJSON *coin = NULL;
+    cJSON_ArrayForEach(coin, root) {
+        const char *name = coin->string;
+        cJSON *price = cJSON_GetObjectItem(coin, "usd");
+        cJSON *change = cJSON_GetObjectItem(coin, "usd_24h_change");
+
+        printf("%-10s: $%10.2f (%6.2f%%)\n", name, price->valuedouble, change->valuedouble);
+    }
+
+cJSON_Delete(root);
+
+
+
+curl_easy_cleanup(handle);
+curl_global_cleanup();
+
+return 0;
 
 }
