@@ -3,30 +3,8 @@
 #include <curl/curl.h>
 #include <cjson/cJSON.h>
 #include <stdlib.h>
-
-struct Buffer {
-    char *data; // pointer to the growing heap memory
-    size_t size; // how many bytes are currently used
-};
-
-size_t callback(void *contents, size_t size, size_t nmemb, void *userp);
-
-size_t callback(void *contents, size_t size, size_t nmemb, void *userp) {
-    struct Buffer *buf = (struct Buffer *)userp; // cast to Buffer*, use -> since it's a pointer
-    size_t total_size = size * nmemb;
-
-    char *new_data = realloc(buf->data, buf->size + total_size + 1); // +1 for '\0'
-    if (new_data == NULL) {
-        return 0; // signals failure to libcurl
-    }
-    buf->data = new_data;
-
-    memcpy(buf->data + buf->size, contents, total_size); // append after existing data
-    buf->size += total_size;
-    buf->data[buf->size] = '\0'; // memcpy doesn't null-terminate, you must
-
-    return total_size;
-}
+#include "http.h" // pull in the declaration/struct so this file's definition matches it
+#include "json.h"
 
 int main(int argc, char *argv[]) {
 
@@ -59,25 +37,7 @@ int main(int argc, char *argv[]) {
   char url[256];
   snprintf(url, sizeof(url), "https://api.coingecko.com/api/v3/simple/price?ids=%s&vs_currencies=usd&include_24hr_change=true", coin_list);
 
-
-  curl_global_init(CURL_GLOBAL_DEFAULT);
-  CURL *handle = curl_easy_init();
-
-  curl_easy_setopt(handle, CURLOPT_USERAGENT, "crypto-tracker");
-  curl_easy_setopt(handle, CURLOPT_URL, url);
-  curl_easy_setopt(handle, CURLOPT_TIMEOUT, 15L);
-
-  struct curl_slist *headers = NULL;
-  char header[128];
-  snprintf(header, sizeof(header), "x-cg-demo-api-key: %s", coingecko_api_key);
-  headers = curl_slist_append(headers, header);
-  curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
-
-  curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, callback);
-  curl_easy_setopt(handle, CURLOPT_WRITEDATA, &buf);
-
-
-  CURLcode res = curl_easy_perform(handle);
+  CURLcode res = fetch_prices(url, coingecko_api_key, &buf);
 
   if(res != CURLE_OK) {
     fprintf(stderr, "Request failed: %s\n", curl_easy_strerror(res));
@@ -89,27 +49,9 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  cJSON *root = cJSON_Parse(buf.data);
-  if (root == NULL) {
-    fprintf(stderr, "Parse failed\n");
-    return 1;
-  }
-
-  cJSON *coin = NULL;
-      cJSON_ArrayForEach(coin, root) {
-          const char *name = coin->string;
-          cJSON *price = cJSON_GetObjectItem(coin, "usd");
-          cJSON *change = cJSON_GetObjectItem(coin, "usd_24h_change");
-
-          printf("%-10s: $%10.2f (%6.2f%%)\n", name, price->valuedouble, change->valuedouble);
-      }
-
-  cJSON_Delete(root);
+  print_coins(buf.data);
 
   free(buf.data);
-  curl_slist_free_all(headers);
-  curl_easy_cleanup(handle);
-  curl_global_cleanup();
 
   return 0;
 

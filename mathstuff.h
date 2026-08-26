@@ -1,0 +1,1 @@
+int add(int a, int b); // declaration: "somewhere, a function called add exists with this signature"
