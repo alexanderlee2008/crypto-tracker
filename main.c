@@ -48,8 +48,12 @@ int main(int argc, char *argv[]) {
     fprintf(stderr, "No data found for '%s' — check the coin name\n", coin_list);
     return 1;
   }
+  
+  int count = print_coins(buf.data);
 
-  print_coins(buf.data);
+  if(count != argc - 1) {
+    fprintf(stderr, "Some coins were not found — check the coin names\n");
+  }
 
   free(buf.data);
 

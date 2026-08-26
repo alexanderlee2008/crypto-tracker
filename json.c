@@ -2,11 +2,11 @@
 #include <cjson/cJSON.h>
 #include "json.h"
 
-void print_coins(const char *json_string) {
-    cJSON *root = cJSON_Parse(json_string); // use the parameter, not buf.data directly — json.c doesn't know about buf
+int print_coins(const char *json_string) {
+    cJSON *root = cJSON_Parse(json_string);
     if (root == NULL) {
         fprintf(stderr, "Parse failed\n");
-        return; // note: just "return;" not "return 1;" — this function returns void, not int
+        return -1; // signal failure distinctly from a real count (which is always >= 0)
     }
 
     cJSON *coin = NULL;
@@ -18,5 +18,7 @@ void print_coins(const char *json_string) {
         printf("%-10s: $%10.2f (%6.2f%%)\n", name, price->valuedouble, change->valuedouble);
     }
 
+    int count = cJSON_GetArraySize(root); // count before deleting, since root won't exist after
     cJSON_Delete(root);
+    return count;
 }
